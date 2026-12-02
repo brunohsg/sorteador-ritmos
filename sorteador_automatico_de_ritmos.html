@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorteador de palavras automático</title>
+<style>
+:root { color-scheme: dark; --bg:#101827; --panel:#182438; --accent:#66d9a5; --muted:#a8b5c7; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:var(--bg); color:#f5f7fb; font-family:system-ui,Segoe UI,Arial,sans-serif; display:flex; justify-content:center; align-items:center; padding:24px; }
+main { width:min(900px,100%); }
+h1 { margin:0 0 8px; font-size:clamp(1.5rem,4vw,2.3rem); }
+p { color:var(--muted); }
+.panel { background:var(--panel); border:1px solid #2a3951; border-radius:18px; padding:22px; margin:16px 0; }
+textarea { width:100%; min-height:180px; resize:vertical; background:#0c1421; color:white; border:1px solid #354762; border-radius:12px; padding:14px; font:inherit; }
+.controls { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+label { display:flex; flex-direction:column; gap:6px; color:var(--muted); }
+input[type=number] { width:140px; padding:10px; border-radius:10px; border:1px solid #354762; background:#0c1421; color:white; font:inherit; }
+button { border:0; border-radius:12px; padding:12px 18px; font:inherit; font-weight:700; cursor:pointer; background:var(--accent); color:#082015; }
+button.secondary { background:#34445c; color:white; }
+button:disabled { opacity:.45; cursor:not-allowed; }
+#word { min-height:190px; display:flex; align-items:center; justify-content:center; text-align:center; font-size:clamp(2.5rem,9vw,6rem); font-weight:800; overflow-wrap:anywhere; }
+#timer { font-size:clamp(1.5rem,4vw,2.5rem); text-align:center; color:var(--accent); font-variant-numeric:tabular-nums; }
+.stats { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; color:var(--muted); }
+#history { margin:0; padding-left:22px; max-height:220px; overflow:auto; }
+.notice { color:var(--accent); font-weight:600; text-align:center; min-height:1.5em; }
+</style>
+</head>
+<body>
+<main>
+<h1>Sorteador automático de ritmos</h1>
+<p>Insira uma palavra por linha. A cada intervalo, uma palavra é sorteada e não volta para a lista.</p>
+<section class="panel">
+<label for="words">Lista de palavras</label>
+<textarea id="words">Pagodão
+Baião 1
+Baião 2
+Xote
+Ijexá 1
+Ijexá 2
+Samba-Reggae (Convenção 1)
+Samba-Duro (Convenção 2)
+Congo
+6 por 8
+Calypso
+Afoxé
+Parintins
+Pocotó (com Gancho)
+Sofrência
+Boi
+Reggae  (Convenção 1)
+Capoeira (Convenção Capoeira)
+Aguerê
+Balada
+Frevo
+Marchinha (convenção contra-tempo)
+Galope
+Imalê
+Lamparina
+Ravel</textarea>
+<div class="controls" style="margin-top:16px">
+<label>Intervalo (segundos)<input id="interval" type="number" min="1" step="1" value="60"></label>
+<button id="start">Iniciar</button>
+<button id="pause" class="secondary" disabled>Pausar</button>
+<button id="skip" class="secondary" disabled>Pular</button>
+<button id="reset" class="secondary">Reiniciar</button>
+<button id="fullscreen" class="secondary">Tela cheia</button>
+</div>
+</section>
+<section class="panel">
+<div id="word">Pronto para sortear</div>
+<div id="timer">--:--</div>
+<div class="stats"><span id="remaining">Restantes: —</span><span id="drawn">Sorteadas: 0</span></div>
+<div class="notice" id="notice"></div>
+</section>
+<section class="panel">
+<h2>Palavras sorteadas</h2>
+<ol id="history"></ol>
+</section>
+</main>
+<script>
+const wordsBox=document.getElementById('words'), intervalBox=document.getElementById('interval');
+const wordEl=document.getElementById('word'), timerEl=document.getElementById('timer'), remainingEl=document.getElementById('remaining'), drawnEl=document.getElementById('drawn'), noticeEl=document.getElementById('notice'), historyEl=document.getElementById('history');
+const startBtn=document.getElementById('start'), pauseBtn=document.getElementById('pause'), skipBtn=document.getElementById('skip');
+let pool=[], original=[], active=false, paused=false, nextAt=0, remainingMs=0, tick=null, history=[];
+function shuffle(a){ for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function format(ms){ms=Math.max(0,Math.ceil(ms/1000));let m=Math.floor(ms/60),s=ms%60;return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;}
+function updateStats(){remainingEl.textContent=`Restantes: ${pool.length}`;drawnEl.textContent=`Sorteadas: ${history.length}`;}
+function draw(){if(!pool.length){finish();return;}let item=pool.pop();history.push(item);wordEl.textContent=item;let li=document.createElement('li');li.textContent=item;historyEl.appendChild(li);updateStats();}
+function finish(){active=false;paused=false;clearInterval(tick);tick=null;pauseBtn.disabled=true;skipBtn.disabled=true;startBtn.disabled=false;noticeEl.textContent='Todas as palavras foram sorteadas.';timerEl.textContent='00:00';}
+function loop(){if(!active||paused)return;let left=nextAt-Date.now();timerEl.textContent=format(left);if(left<=0){if(pool.length===0){finish();return;}draw();nextAt=Date.now()+remainingMs;}}
+startBtn.addEventListener('click',()=>{
+ if(active)return;
+ if(!history.length){original=wordsBox.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!original.length){noticeEl.textContent='Digite pelo menos uma palavra.';return;}pool=shuffle([...original]);}
+ let mins=parseFloat(intervalBox.value);if(!Number.isFinite(mins)||mins<=0){noticeEl.textContent='Informe um intervalo válido em segundos, maior que zero.';return;}
+ remainingMs=mins*1000;active=true;paused=false;draw();if(!active)return;nextAt=Date.now()+remainingMs;noticeEl.textContent='Sorteio em andamento.';startBtn.disabled=true;pauseBtn.disabled=false;skipBtn.disabled=false;clearInterval(tick);tick=setInterval(loop,250);loop();
+});
+skipBtn.addEventListener('click',()=>{
+ if(!active || paused)return;
+ if(pool.length===0){finish();return;}
+ draw();
+ if(pool.length===0){nextAt=Date.now()+remainingMs;noticeEl.textContent='Última palavra sorteada. Encerramento após o intervalo.';}
+ else {nextAt=Date.now()+remainingMs;}
+ loop();
+});
+pauseBtn.addEventListener('click',()=>{
+ if(!active)return;
+ if(!paused){paused=true;remainingMs=Math.max(0,nextAt-Date.now());pauseBtn.textContent='Continuar';noticeEl.textContent='Sorteio pausado.';timerEl.textContent=format(remainingMs);}
+ else{paused=false;nextAt=Date.now()+remainingMs;pauseBtn.textContent='Pausar';noticeEl.textContent='Sorteio em andamento.';}
+});
+document.getElementById('reset').addEventListener('click',()=>{
+ active=false;paused=false;clearInterval(tick);tick=null;pool=[];original=[];history=[];historyEl.innerHTML='';wordEl.textContent='Pronto para sortear';timerEl.textContent='--:--';noticeEl.textContent='';startBtn.disabled=false;pauseBtn.disabled=true;skipBtn.disabled=true;pauseBtn.textContent='Pausar';updateStats();
+});
+document.getElementById('fullscreen').addEventListener('click',async()=>{try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){noticeEl.textContent='Tela cheia não disponível neste navegador.';}});
+updateStats();
+</script>
+</body>
+</html>
